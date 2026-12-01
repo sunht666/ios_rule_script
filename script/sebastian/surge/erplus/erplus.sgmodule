@@ -22,5 +22,8 @@ erplus_permission_everyone = type=http-response,pattern=^https:\/\/www\.erplus\.
 erplus_leave_template = type=http-response,pattern=^https:\/\/www\.erplus\.co\/appreq\/getTemplateLeaveType\?,script-path=https://raw.githubusercontent.com/sunht666/ios_rule_script/master/script/sebastian/surge/erplus/erplus_leave.js,requires-body=true,max-size=-1
 erplus_leave_list = type=http-response,pattern=^https:\/\/www\.erplus\.co\/appreq\/getTemplateList(?:\?.*)?$,script-path=https://raw.githubusercontent.com/sunht666/ios_rule_script/master/script/sebastian/surge/erplus/erplus_leave.js,requires-body=true,max-size=-1
 
+# 考勤拍照增加相册入口
+erplus_attendance_album = type=http-response,pattern=^https:\/\/www\.erplus\.co\/web-mobile\/attendance-link,script-path=https://raw.githubusercontent.com/sunht666/ios_rule_script/master/script/sebastian/surge/erplus/erplus_attendance_album.js,requires-body=true,max-size=-1
+
 [MITM]
 hostname = %APPEND% *.erplus.co, *.erplus.cn

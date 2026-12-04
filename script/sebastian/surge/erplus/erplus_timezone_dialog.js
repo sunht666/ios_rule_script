@@ -1,6 +1,6 @@
 /**
  * file: erplus_timezone_dialog.js
- * desc: 按当前手机时区，进入考勤页自动重置 userTimeZone，Dialog ±5/±30 修改 (GMT+8) 文本并确认后 PATCH
+ * desc: 按当前手机时区，进入考勤页自动重置 userTimeZone，滑轮选择时区并确认后 PATCH
  * author: Sebastian
  */
 
@@ -69,6 +69,76 @@ function runtimePatch() {
         }
     }
 
+    var TIME_ZONES = [
+        { iana: "Asia/Shanghai", label: "北京", offset: 28800 },
+        { iana: "Asia/Hong_Kong", label: "香港", offset: 28800 },
+        { iana: "Asia/Taipei", label: "台北", offset: 28800 },
+        { iana: "Asia/Singapore", label: "新加坡", offset: 28800 },
+        { iana: "Asia/Tokyo", label: "东京", offset: 32400 },
+        { iana: "Asia/Seoul", label: "首尔", offset: 32400 },
+        { iana: "Asia/Bangkok", label: "曼谷", offset: 25200 },
+        { iana: "Asia/Jakarta", label: "雅加达", offset: 25200 },
+        { iana: "Asia/Kolkata", label: "印度", offset: 19800 },
+        { iana: "Asia/Kathmandu", label: "尼泊尔", offset: 20700 },
+        { iana: "Asia/Dubai", label: "迪拜", offset: 14400 },
+        { iana: "Asia/Riyadh", label: "利雅得", offset: 10800 },
+        { iana: "Asia/Tehran", label: "德黑兰", offset: 12600 },
+        { iana: "Europe/Moscow", label: "莫斯科", offset: 10800 },
+        { iana: "Europe/Istanbul", label: "伊斯坦布尔", offset: 10800 },
+        { iana: "Europe/Berlin", label: "柏林", offset: 3600 },
+        { iana: "Europe/Paris", label: "巴黎", offset: 3600 },
+        { iana: "Europe/London", label: "伦敦", offset: 0 },
+        { iana: "Africa/Cairo", label: "开罗", offset: 7200 },
+        { iana: "Africa/Johannesburg", label: "约翰内斯堡", offset: 7200 },
+        { iana: "America/New_York", label: "纽约", offset: -18000 },
+        { iana: "America/Chicago", label: "芝加哥", offset: -21600 },
+        { iana: "America/Denver", label: "丹佛", offset: -25200 },
+        { iana: "America/Los_Angeles", label: "洛杉矶", offset: -28800 },
+        { iana: "America/Vancouver", label: "温哥华", offset: -28800 },
+        { iana: "America/Mexico_City", label: "墨西哥城", offset: -21600 },
+        { iana: "America/Sao_Paulo", label: "圣保罗", offset: -10800 },
+        { iana: "America/Argentina/Buenos_Aires", label: "布宜诺斯艾利斯", offset: -10800 },
+        { iana: "America/St_Johns", label: "纽芬兰", offset: -12600 },
+        { iana: "Pacific/Honolulu", label: "檀香山", offset: -36000 },
+        { iana: "Pacific/Auckland", label: "奥克兰", offset: 43200 },
+        { iana: "Australia/Sydney", label: "悉尼", offset: 36000 },
+        { iana: "Australia/Adelaide", label: "阿德莱德", offset: 34200 },
+        { iana: "Australia/Perth", label: "珀斯", offset: 28800 },
+        { iana: "Pacific/Chatham", label: "查塔姆", offset: 45900 },
+        { iana: "UTC", label: "UTC", offset: 0 }
+    ];
+
+    function getZoneOffsetSeconds(iana, date) {
+        try {
+            var parts = new Intl.DateTimeFormat("en-US", {
+                timeZone: iana,
+                year: "numeric",
+                month: "2-digit",
+                day: "2-digit",
+                hour: "2-digit",
+                minute: "2-digit",
+                second: "2-digit",
+                hour12: false,
+                hourCycle: "h23"
+            }).formatToParts(date);
+            var map = {};
+            parts.forEach(function (part) {
+                if (part.type !== "literal") map[part.type] = part.value;
+            });
+            var asUtc = Date.UTC(
+                Number(map.year),
+                Number(map.month) - 1,
+                Number(map.day),
+                Number(map.hour) % 24,
+                Number(map.minute),
+                Number(map.second)
+            );
+            return Math.round((asUtc - date.getTime()) / 60000) * 60;
+        } catch (e) {
+            return null;
+        }
+    }
+
     function makeBase() {
         var now = new Date();
         var offset = -now.getTimezoneOffset() * 60;
@@ -81,9 +151,8 @@ function runtimePatch() {
         };
     }
 
-    function buildValue(base, displayOffset) {
-        // UTC、IANA、offset 秒数保持不变，只替换 (GMT±H[:MM]) 文本。
-        return base.utc + " " + base.iana + " (" + formatGmt(displayOffset) + ") offset " + base.baseOffset;
+    function buildValue(base, zone) {
+        return base.utc + " " + zone.iana + " (" + formatGmt(zone.offset) + ") offset " + zone.offset;
     }
 
     function patchRequest(contactId, token, value) {
@@ -142,7 +211,7 @@ function runtimePatch() {
         autoResetPromise = waitForIdentity(5000).then(function (identity) {
             if (!identity.token || !identity.contactId) return null;
             var base = makeBase();
-            var value = buildValue(base, base.baseOffset);
+            var value = buildValue(base, { iana: base.iana, offset: base.baseOffset });
             return patchRequest(identity.contactId, identity.token, value).then(function (result) {
                 console.log("[OA timezone] auto reset:", result.status, result.text);
                 return result;
@@ -162,8 +231,33 @@ function runtimePatch() {
         if (document.getElementById(MODAL_ID)) return;
 
         var base = makeBase();
-        var delta = 0;
-        var identity = getIdentity();
+        var zones = TIME_ZONES.slice();
+        var currentIana = getIanaZone();
+        var currentIndex = -1;
+        for (var i = 0; i < zones.length; i++) {
+            if (zones[i].iana === currentIana) {
+                currentIndex = i;
+                break;
+            }
+        }
+        if (currentIndex === -1) {
+            zones.unshift({ iana: currentIana, label: "当前时区", offset: base.baseOffset });
+            currentIndex = 0;
+        }
+        var offsets = zones.map(function (zone) {
+            var offset = getZoneOffsetSeconds(zone.iana, base.now);
+            return offset === null ? zone.offset : offset;
+        });
+        offsets[currentIndex] = base.baseOffset;
+        var selectedIndex = currentIndex;
+        var initialScrollTimer = null;
+
+        if (!document.getElementById("oa-tz-style")) {
+            var style = document.createElement("style");
+            style.id = "oa-tz-style";
+            style.textContent = ".oa-tz-wheel::-webkit-scrollbar{display:none}.oa-tz-wheel{scrollbar-width:none;}";
+            (document.head || document.documentElement).appendChild(style);
+        }
 
         var overlay = document.createElement("div");
         overlay.id = MODAL_ID;
@@ -177,36 +271,55 @@ function runtimePatch() {
         overlay.appendChild(panel);
 
         var title = document.createElement("div");
-        title.textContent = "调整打卡时间";
-        title.style.cssText = "font-size:17px;font-weight:600;margin-bottom:14px;";
+        title.textContent = "选择时区";
+        title.style.cssText = "font-size:17px;font-weight:600;margin-bottom:6px;";
         panel.appendChild(title);
+
+        var hint = document.createElement("div");
+        hint.textContent = "左右滑动选择时区";
+        hint.style.cssText = "font-size:12px;color:#999;margin-bottom:10px;";
+        panel.appendChild(hint);
 
         var info = document.createElement("div");
         info.style.cssText = "font-size:15px;line-height:1.8;background:#f7f7f7;border-radius:8px;" +
-            "padding:14px;margin-bottom:14px;";
+            "padding:14px;margin-bottom:12px;";
         panel.appendChild(info);
 
-        var buttonRow = document.createElement("div");
-        buttonRow.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;";
-        var adjustments = [
-            { label: "-30 分钟", delta: -1800 },
-            { label: "-5 分钟", delta: -300 },
-            { label: "+5 分钟", delta: 300 },
-            { label: "+30 分钟", delta: 1800 }
-        ];
-        adjustments.forEach(function (adjustment) {
-            var button = document.createElement("button");
-            button.type = "button";
-            button.textContent = adjustment.label;
-            button.style.cssText = "padding:9px 0;border:1px solid #4a90e2;border-radius:8px;" +
-                "background:#fff;color:#4a90e2;font-size:13px;";
-            button.addEventListener("click", function () {
-                delta += adjustment.delta;
+        var wheelWrap = document.createElement("div");
+        wheelWrap.style.cssText = "position:relative;margin-bottom:12px;";
+        var wheel = document.createElement("div");
+        wheel.className = "oa-tz-wheel";
+        wheel.style.cssText = "display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;" +
+            "-webkit-overflow-scrolling:touch;padding:0 calc(50% - 55px);box-sizing:border-box;";
+        var items = [];
+        zones.forEach(function (zone, index) {
+            var item = document.createElement("div");
+            item.style.cssText = "flex:0 0 110px;scroll-snap-align:center;text-align:center;" +
+                "padding:10px 4px;border-radius:8px;background:#f7f7f7;color:#666;box-sizing:border-box;";
+            var label = document.createElement("div");
+            label.textContent = zone.label;
+            label.style.cssText = "font-size:14px;line-height:1.4;";
+            var gmt = document.createElement("div");
+            gmt.textContent = formatGmt(offsets[index]);
+            gmt.style.cssText = "font-size:11px;color:#999;line-height:1.4;";
+            item.appendChild(label);
+            item.appendChild(gmt);
+            item.addEventListener("click", function () {
+                if (initialScrollTimer) clearTimeout(initialScrollTimer);
+                selectedIndex = index;
+                scrollToIndex(index, true);
                 render();
             });
-            buttonRow.appendChild(button);
+            wheel.appendChild(item);
+            items.push(item);
         });
-        panel.appendChild(buttonRow);
+        var centerFrame = document.createElement("div");
+        centerFrame.style.cssText = "position:absolute;left:50%;top:0;bottom:0;width:110px;" +
+            "transform:translateX(-50%);border:1px solid rgba(74,144,226,.45);" +
+            "border-radius:8px;pointer-events:none;";
+        wheelWrap.appendChild(wheel);
+        wheelWrap.appendChild(centerFrame);
+        panel.appendChild(wheelWrap);
 
         var status = document.createElement("div");
         status.style.cssText = "font-size:12px;line-height:1.5;min-height:18px;margin-bottom:12px;" +
@@ -217,7 +330,7 @@ function runtimePatch() {
         actionRow.style.cssText = "display:flex;gap:8px;align-items:center;";
         var restore = document.createElement("button");
         restore.type = "button";
-        restore.textContent = "还原时间";
+        restore.textContent = "恢复默认";
         restore.style.cssText = "padding:9px 12px;border:1px solid #ddd;border-radius:8px;" +
             "background:#fff;color:#666;font-size:13px;";
         var spacer = document.createElement("div");
@@ -238,9 +351,39 @@ function runtimePatch() {
         actionRow.appendChild(confirm);
         panel.appendChild(actionRow);
 
+        function scrollToIndex(index, smooth) {
+            var item = items[index];
+            if (!item) return;
+            var left = item.offsetLeft - (wheel.clientWidth - item.offsetWidth) / 2;
+            if (wheel.scrollTo) {
+                wheel.scrollTo({ left: left, behavior: smooth ? "smooth" : "auto" });
+            } else {
+                wheel.scrollLeft = left;
+            }
+        }
+
+        var scrollTimer = null;
+        function updateFromScroll() {
+            var center = wheel.scrollLeft + wheel.clientWidth / 2;
+            var best = 0;
+            var bestDistance = Infinity;
+            items.forEach(function (item, index) {
+                var itemCenter = item.offsetLeft + item.offsetWidth / 2;
+                var distance = Math.abs(itemCenter - center);
+                if (distance < bestDistance) {
+                    bestDistance = distance;
+                    best = index;
+                }
+            });
+            if (best !== selectedIndex) {
+                selectedIndex = best;
+                render();
+            }
+        }
+
         function render() {
             var before = formatLocal(base.now, base.baseOffset);
-            var after = formatLocal(base.now, base.baseOffset + delta);
+            var after = formatLocal(base.now, offsets[selectedIndex]);
             info.innerHTML = "";
             [
                 ["修改前", before],
@@ -259,6 +402,12 @@ function runtimePatch() {
                 row.appendChild(value);
                 info.appendChild(row);
             });
+            items.forEach(function (item, index) {
+                var selected = index === selectedIndex;
+                item.style.background = selected ? "#e8f1fd" : "#f7f7f7";
+                item.style.color = selected ? "#2f6fb3" : "#666";
+                item.style.fontWeight = selected ? "600" : "400";
+            });
         }
 
         function close() {
@@ -268,7 +417,7 @@ function runtimePatch() {
         function doSend() {
             var latest = getIdentity();
             var contactId = latest.contactId;
-            var token = latest.token || identity.token;
+            var token = latest.token;
             if (!contactId) {
                 setStatus(status, "未获取到 contactId，无法发送", false);
                 confirm.disabled = false;
@@ -280,8 +429,11 @@ function runtimePatch() {
                 return;
             }
 
-            var offset = base.baseOffset + delta;
-            var payloadValue = buildValue(base, offset);
+            var zone = zones[selectedIndex];
+            var payloadValue = buildValue(base, {
+                iana: zone.iana,
+                offset: offsets[selectedIndex]
+            });
             setStatus(status, "发送中...");
             patchRequest(contactId, token, payloadValue).then(function (result) {
                 setStatus(status, "HTTP " + result.status + " " + result.text.slice(0, 500), result.ok);
@@ -293,8 +445,10 @@ function runtimePatch() {
         }
 
         restore.addEventListener("click", function () {
-            delta = 0;
+            if (initialScrollTimer) clearTimeout(initialScrollTimer);
+            selectedIndex = currentIndex;
             status.textContent = "";
+            scrollToIndex(currentIndex, true);
             render();
         });
         cancel.addEventListener("click", close);
@@ -307,9 +461,16 @@ function runtimePatch() {
         overlay.addEventListener("click", function (event) {
             if (event.target === overlay) close();
         });
+        wheel.addEventListener("scroll", function () {
+            clearTimeout(scrollTimer);
+            scrollTimer = setTimeout(updateFromScroll, 80);
+        });
 
         render();
         document.body.appendChild(overlay);
+        initialScrollTimer = setTimeout(function () {
+            scrollToIndex(currentIndex, false);
+        }, 0);
     }
 
     function addFab() {

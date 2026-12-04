@@ -13,7 +13,7 @@ erplus_permission_someone = type=http-response,pattern=^https:\/\/www\.erplus\.c
 erplus_permission_everyone = type=http-response,pattern=^https:\/\/www\.erplus\.co\/mpauth\/getEveryoneAuthByAccessTokenServlet$,script-path=Script/erplus_permission.js,requires-body=true,max-size=-1,debug=true
 erplus_leave_template = type=http-response,pattern=^https:\/\/www\.erplus\.co\/appreq\/getTemplateLeaveType\?,script-path=Script/erplus_leave.js,requires-body=true,max-size=-1,debug=true
 erplus_leave_list = type=http-response,pattern=^https:\/\/www\.erplus\.co\/appreq\/getTemplateList(?:\?.*)?$,script-path=Script/erplus_leave.js,requires-body=true,max-size=-1,debug=true
-erplus_attendance_album = type=http-response,pattern=^https:\/\/www\.erplus\.co\/web-mobile\/attendance-link,script-path=Script/erplus_attendance_album.js,requires-body=true,max-size=-1,debug=true
+erplus_attendance_album = type=http-response,pattern=^https:\/\/www\.erplus\.co\/web-mobile\/attendance-link\/[^/?#]+\/?(?:index\.html)?(?:\?.*)?$,script-path=Script/erplus_attendance_album.js,requires-body=true,max-size=-1,debug=true
 
 # ===== Typeless =====
 typeless_usage = type=http-response,pattern=^https:\/\/api\.typeless\.com\/user\/usage_stats(?:\?.*)?$,script-path=Script/typeless_usage.js,requires-body=true,max-size=-1,debug=true

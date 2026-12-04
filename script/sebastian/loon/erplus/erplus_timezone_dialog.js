@@ -82,7 +82,7 @@ function runtimePatch() {
     }
 
     function buildValue(base, offset) {
-        // 固定 UTC 时间、IANA、GMT 文本，只替换最后的 offset 秒数。
+        // 保持 UTC 时间、IANA、GMT 文本不变，只替换最后的 offset 秒数。
         return base.utc + " " + base.iana + " (" + base.gmt + ") offset " + offset;
     }
 
@@ -177,39 +177,14 @@ function runtimePatch() {
         overlay.appendChild(panel);
 
         var title = document.createElement("div");
-        title.textContent = "userTimeZone 偏移测试";
-        title.style.cssText = "font-size:17px;font-weight:600;margin-bottom:8px;";
+        title.textContent = "调整打卡时间";
+        title.style.cssText = "font-size:17px;font-weight:600;margin-bottom:14px;";
         panel.appendChild(title);
 
-        var tip = document.createElement("div");
-        tip.textContent = "按当前手机时区；进入页面会自动重置一次。只修改 offset 后面的秒数，其他内容保持不变。";
-        tip.style.cssText = "font-size:12px;color:#888;line-height:1.5;margin-bottom:12px;";
-        panel.appendChild(tip);
-
         var info = document.createElement("div");
-        info.style.cssText = "font-size:12px;line-height:1.7;background:#f7f7f7;border-radius:8px;" +
-            "padding:10px;word-break:break-all;margin-bottom:12px;";
+        info.style.cssText = "font-size:15px;line-height:1.8;background:#f7f7f7;border-radius:8px;" +
+            "padding:14px;margin-bottom:14px;";
         panel.appendChild(info);
-
-        var contactRow = document.createElement("div");
-        contactRow.style.cssText = "display:flex;align-items:center;gap:8px;margin-bottom:12px;";
-        var contactLabel = document.createElement("span");
-        contactLabel.textContent = "contactId";
-        contactLabel.style.cssText = "font-size:12px;color:#666;white-space:nowrap;";
-        var contactInput = document.createElement("input");
-        contactInput.value = identity.contactId;
-        contactInput.placeholder = "请输入 contactId";
-        contactInput.style.cssText = "flex:1;min-width:0;border:1px solid #ddd;border-radius:6px;" +
-            "padding:7px 8px;font-size:13px;box-sizing:border-box;";
-        contactRow.appendChild(contactLabel);
-        contactRow.appendChild(contactInput);
-        panel.appendChild(contactRow);
-
-        var tokenState = document.createElement("div");
-        tokenState.textContent = identity.token ? "token 已获取" : "token 未获取";
-        tokenState.style.cssText = "font-size:12px;margin-bottom:12px;color:" +
-            (identity.token ? "#188038" : "#d93025") + ";";
-        panel.appendChild(tokenState);
 
         var buttonRow = document.createElement("div");
         buttonRow.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;";
@@ -239,7 +214,14 @@ function runtimePatch() {
         panel.appendChild(status);
 
         var actionRow = document.createElement("div");
-        actionRow.style.cssText = "display:flex;gap:10px;justify-content:flex-end;";
+        actionRow.style.cssText = "display:flex;gap:8px;align-items:center;";
+        var restore = document.createElement("button");
+        restore.type = "button";
+        restore.textContent = "还原时间";
+        restore.style.cssText = "padding:9px 12px;border:1px solid #ddd;border-radius:8px;" +
+            "background:#fff;color:#666;font-size:13px;";
+        var spacer = document.createElement("div");
+        spacer.style.flex = "1";
         var cancel = document.createElement("button");
         cancel.type = "button";
         cancel.textContent = "取消";
@@ -250,36 +232,33 @@ function runtimePatch() {
         confirm.textContent = "确认发送";
         confirm.style.cssText = "padding:9px 18px;border:none;border-radius:8px;" +
             "background:#4a90e2;color:#fff;font-size:14px;";
+        actionRow.appendChild(restore);
+        actionRow.appendChild(spacer);
         actionRow.appendChild(cancel);
         actionRow.appendChild(confirm);
         panel.appendChild(actionRow);
 
         function render() {
-            var offset = base.baseOffset + delta;
+            var before = formatLocal(base.now, base.baseOffset);
+            var after = formatLocal(base.now, base.baseOffset + delta);
             info.innerHTML = "";
             [
-                ["UTC 时间", base.utc],
-                ["时区", base.iana + "（" + base.gmt + "）"],
-                ["基准 offset", base.baseOffset + " 秒"],
-                ["当前 offset", offset + " 秒（" + (delta >= 0 ? "+" : "") + delta / 60 + " 分钟）"],
-                ["调整后本地时间", formatLocal(base.now, offset)]
+                ["修改前", before],
+                ["修改后", after]
             ].forEach(function (item) {
                 var row = document.createElement("div");
+                row.style.cssText = "display:flex;justify-content:space-between;gap:12px;";
                 var label = document.createElement("span");
-                label.textContent = item[0] + "：";
+                label.textContent = item[0];
                 label.style.color = "#888";
                 var value = document.createElement("span");
                 value.textContent = item[1];
                 value.style.color = "#333";
-                value.style.fontWeight = item[0] === "当前 offset" || item[0] === "调整后本地时间" ? "600" : "400";
+                value.style.fontWeight = "600";
                 row.appendChild(label);
                 row.appendChild(value);
                 info.appendChild(row);
             });
-            var valueRow = document.createElement("div");
-            valueRow.style.cssText = "margin-top:6px;padding-top:6px;border-top:1px dashed #ddd;";
-            valueRow.textContent = buildValue(base, offset);
-            info.appendChild(valueRow);
         }
 
         function close() {
@@ -288,10 +267,10 @@ function runtimePatch() {
 
         function doSend() {
             var latest = getIdentity();
-            var contactId = contactInput.value.trim() || latest.contactId;
+            var contactId = latest.contactId;
             var token = latest.token || identity.token;
             if (!contactId) {
-                setStatus(status, "请输入 contactId", false);
+                setStatus(status, "未获取到 contactId，无法发送", false);
                 confirm.disabled = false;
                 return;
             }
@@ -313,6 +292,11 @@ function runtimePatch() {
             });
         }
 
+        restore.addEventListener("click", function () {
+            delta = 0;
+            status.textContent = "";
+            render();
+        });
         cancel.addEventListener("click", close);
         confirm.addEventListener("click", function () {
             confirm.disabled = true;

@@ -1,5 +1,5 @@
 #!name=大管加时区偏移测试
-#!desc=固定东八区 +8；进入考勤页自动重置 userTimeZone，Dialog ±5 分钟确认后 PATCH
+#!desc=按当前手机时区；进入考勤页自动重置 userTimeZone，Dialog ±5/±30 分钟确认后 PATCH
 #!author=Sebastian
 
 [Script]

@@ -1,6 +1,6 @@
 /**
  * file: erplus_timezone_dialog.js
- * desc: 固定东八区 +8，进入考勤页自动重置 userTimeZone，Dialog ±5 分钟确认后 PATCH
+ * desc: 按当前手机时区，进入考勤页自动重置 userTimeZone，Dialog ±5/±30 分钟确认后 PATCH
  * author: Sebastian
  */
 
@@ -10,9 +10,6 @@ function runtimePatch() {
 
     var FAB_ID = "oa-tz-fab";
     var MODAL_ID = "oa-tz-modal";
-    var DEFAULT_OFFSET_SECONDS = 8 * 3600;
-    var DEFAULT_IANA = "Asia/Shanghai";
-    var DEFAULT_GMT = "GMT+8";
     var autoResetStarted = false;
     var autoResetPromise = null;
 
@@ -56,14 +53,31 @@ function runtimePatch() {
         };
     }
 
+    function formatGmt(offsetSeconds) {
+        var sign = offsetSeconds >= 0 ? "+" : "-";
+        var absolute = Math.abs(offsetSeconds);
+        var hours = Math.floor(absolute / 3600);
+        var minutes = Math.floor((absolute % 3600) / 60);
+        return "GMT" + sign + hours + (minutes ? ":" + pad(minutes) : "");
+    }
+
+    function getIanaZone() {
+        try {
+            return Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Shanghai";
+        } catch (e) {
+            return "Asia/Shanghai";
+        }
+    }
+
     function makeBase() {
         var now = new Date();
+        var offset = -now.getTimezoneOffset() * 60;
         return {
             now: now,
-            baseOffset: DEFAULT_OFFSET_SECONDS,
+            baseOffset: offset,
             utc: formatUtc(now),
-            iana: DEFAULT_IANA,
-            gmt: DEFAULT_GMT
+            iana: getIanaZone(),
+            gmt: formatGmt(offset)
         };
     }
 
@@ -128,7 +142,7 @@ function runtimePatch() {
         autoResetPromise = waitForIdentity(5000).then(function (identity) {
             if (!identity.token || !identity.contactId) return null;
             var base = makeBase();
-            var value = buildValue(base, DEFAULT_OFFSET_SECONDS);
+            var value = buildValue(base, base.baseOffset);
             return patchRequest(identity.contactId, identity.token, value).then(function (result) {
                 console.log("[OA timezone] auto reset:", result.status, result.text);
                 return result;
@@ -168,7 +182,7 @@ function runtimePatch() {
         panel.appendChild(title);
 
         var tip = document.createElement("div");
-        tip.textContent = "固定东八区 +8；进入页面会自动重置一次。只修改 offset 后面的秒数，其他内容保持不变。";
+        tip.textContent = "按当前手机时区；进入页面会自动重置一次。只修改 offset 后面的秒数，其他内容保持不变。";
         tip.style.cssText = "font-size:12px;color:#888;line-height:1.5;margin-bottom:12px;";
         panel.appendChild(tip);
 
@@ -198,17 +212,25 @@ function runtimePatch() {
         panel.appendChild(tokenState);
 
         var buttonRow = document.createElement("div");
-        buttonRow.style.cssText = "display:flex;gap:10px;margin-bottom:12px;";
-        var minus = document.createElement("button");
-        var plus = document.createElement("button");
-        [minus, plus].forEach(function (button, index) {
+        buttonRow.style.cssText = "display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;";
+        var adjustments = [
+            { label: "-30 分钟", delta: -1800 },
+            { label: "-5 分钟", delta: -300 },
+            { label: "+5 分钟", delta: 300 },
+            { label: "+30 分钟", delta: 1800 }
+        ];
+        adjustments.forEach(function (adjustment) {
+            var button = document.createElement("button");
             button.type = "button";
-            button.textContent = index === 0 ? "-5 分钟" : "+5 分钟";
-            button.style.cssText = "flex:1;padding:9px 0;border:1px solid #4a90e2;border-radius:8px;" +
-                "background:#fff;color:#4a90e2;font-size:14px;";
+            button.textContent = adjustment.label;
+            button.style.cssText = "padding:9px 0;border:1px solid #4a90e2;border-radius:8px;" +
+                "background:#fff;color:#4a90e2;font-size:13px;";
+            button.addEventListener("click", function () {
+                delta += adjustment.delta;
+                render();
+            });
+            buttonRow.appendChild(button);
         });
-        buttonRow.appendChild(minus);
-        buttonRow.appendChild(plus);
         panel.appendChild(buttonRow);
 
         var status = document.createElement("div");
@@ -291,14 +313,6 @@ function runtimePatch() {
             });
         }
 
-        minus.addEventListener("click", function () {
-            delta -= 300;
-            render();
-        });
-        plus.addEventListener("click", function () {
-            delta += 300;
-            render();
-        });
         cancel.addEventListener("click", close);
         confirm.addEventListener("click", function () {
             confirm.disabled = true;
@@ -318,7 +332,7 @@ function runtimePatch() {
         if (document.getElementById(FAB_ID) || !document.body) return;
         var fab = document.createElement("div");
         fab.id = FAB_ID;
-        fab.textContent = "时区 +8";
+        fab.textContent = "时区";
         fab.style.cssText = "position:fixed;right:12px;bottom:120px;z-index:999998;" +
             "padding:8px 11px;border-radius:18px;background:#4a90e2;color:#fff;" +
             "font-size:12px;line-height:1;box-shadow:0 2px 8px rgba(0,0,0,.25);";

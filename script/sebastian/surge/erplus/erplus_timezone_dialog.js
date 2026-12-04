@@ -1,6 +1,6 @@
 /**
  * file: erplus_timezone_dialog.js
- * desc: 考勤页 userTimeZone offset ±5 分钟测试（Dialog 确认后 PATCH）
+ * desc: 固定东八区 +8，进入考勤页自动重置 userTimeZone，Dialog ±5 分钟确认后 PATCH
  * author: Sebastian
  */
 
@@ -10,6 +10,11 @@ function runtimePatch() {
 
     var FAB_ID = "oa-tz-fab";
     var MODAL_ID = "oa-tz-modal";
+    var DEFAULT_OFFSET_SECONDS = 8 * 3600;
+    var DEFAULT_IANA = "Asia/Shanghai";
+    var DEFAULT_GMT = "GMT+8";
+    var autoResetStarted = false;
+    var autoResetPromise = null;
 
     function pad(value) {
         return (value < 10 ? "0" : "") + value;
@@ -21,14 +26,6 @@ function runtimePatch() {
             pad(date.getUTCMinutes()) + ":" + pad(date.getUTCSeconds()) + " +0000";
     }
 
-    function formatGmt(offsetSeconds) {
-        var sign = offsetSeconds >= 0 ? "+" : "-";
-        var absolute = Math.abs(offsetSeconds);
-        var hours = Math.floor(absolute / 3600);
-        var minutes = Math.floor((absolute % 3600) / 60);
-        return "GMT" + sign + hours + (minutes ? ":" + pad(minutes) : "");
-    }
-
     function formatLocal(date, offsetSeconds) {
         var local = new Date(date.getTime() + offsetSeconds * 1000);
         return local.getUTCFullYear() + "-" + pad(local.getUTCMonth() + 1) + "-" +
@@ -36,25 +33,19 @@ function runtimePatch() {
             pad(local.getUTCMinutes()) + ":" + pad(local.getUTCSeconds());
     }
 
-    function getIanaZone() {
-        try {
-            return Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Shanghai";
-        } catch (e) {
-            return "Asia/Shanghai";
-        }
-    }
-
     function getIdentity() {
         var appData = window.$AppData || {};
         var root = document.querySelector("#app");
         var vm = root && root.__vue__;
         var state = vm && vm.$store && vm.$store.state || {};
-        var userInfo = state.userInfo || appData.profile || appData.userInfo || {};
-        var contactId = userInfo.id || userInfo.contactId || appData.contactId || "";
+        var profile = appData.profile || appData.userInfo || {};
+        var userInfo = state.userInfo || {};
+        var contactId = userInfo.id || userInfo.contactId ||
+            profile.id || profile.contactId || appData.contactId || "";
         var token = appData.accessToken || state.token || "";
         if (!token) {
             try {
-                token = localStorage.getItem("token") || "";
+                token = localStorage.getItem("token") || localStorage.getItem("accessToken") || "";
             } catch (e) {
                 token = "";
             }
@@ -67,20 +58,85 @@ function runtimePatch() {
 
     function makeBase() {
         var now = new Date();
-        var offset = -now.getTimezoneOffset() * 60;
-        var iana = getIanaZone();
         return {
             now: now,
-            baseOffset: offset,
+            baseOffset: DEFAULT_OFFSET_SECONDS,
             utc: formatUtc(now),
-            iana: iana,
-            gmt: formatGmt(offset)
+            iana: DEFAULT_IANA,
+            gmt: DEFAULT_GMT
         };
     }
 
     function buildValue(base, offset) {
-        // 只替换最后的 offset 秒数；时间、IANA、GMT 文本保持 dialog 打开时的值。
+        // 固定 UTC 时间、IANA、GMT 文本，只替换最后的 offset 秒数。
         return base.utc + " " + base.iana + " (" + base.gmt + ") offset " + offset;
+    }
+
+    function patchRequest(contactId, token, value) {
+        var authorization = token.indexOf("Bearer ") === 0 ? token : "Bearer " + token;
+        return fetch("/api/v1/contacts/" + encodeURIComponent(contactId) + "/setting", {
+            method: "PATCH",
+            credentials: "include",
+            headers: {
+                "Authorization": authorization,
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({ userTimeZone: value })
+        }).then(function (response) {
+            return response.text().then(function (text) {
+                return {
+                    status: response.status,
+                    ok: response.ok,
+                    text: text
+                };
+            });
+        });
+    }
+
+    function waitForIdentity(timeoutMs) {
+        return new Promise(function (resolve) {
+            var startedAt = Date.now();
+            (function check() {
+                var identity = getIdentity();
+                if ((identity.token && identity.contactId) || Date.now() - startedAt >= timeoutMs) {
+                    resolve(identity);
+                    return;
+                }
+                setTimeout(check, 250);
+            })();
+        });
+    }
+
+    function isAppEnv() {
+        return Boolean(
+            window.$AppData ||
+            (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.iOS) ||
+            window.Android
+        );
+    }
+
+    function startAutoReset() {
+        if (autoResetStarted) return;
+        autoResetStarted = true;
+
+        // 浏览器里没有 AppData / JSBridge 时拿不到 token，跳过自动重置。
+        if (!isAppEnv()) {
+            autoResetPromise = Promise.resolve(null);
+            return;
+        }
+
+        autoResetPromise = waitForIdentity(5000).then(function (identity) {
+            if (!identity.token || !identity.contactId) return null;
+            var base = makeBase();
+            var value = buildValue(base, DEFAULT_OFFSET_SECONDS);
+            return patchRequest(identity.contactId, identity.token, value).then(function (result) {
+                console.log("[OA timezone] auto reset:", result.status, result.text);
+                return result;
+            }).catch(function (error) {
+                console.warn("[OA timezone] auto reset failed:", error);
+                return null;
+            });
+        });
     }
 
     function setStatus(element, text, ok) {
@@ -112,7 +168,7 @@ function runtimePatch() {
         panel.appendChild(title);
 
         var tip = document.createElement("div");
-        tip.textContent = "只修改 offset 后面的秒数，其他内容保持不变。";
+        tip.textContent = "固定东八区 +8；进入页面会自动重置一次。只修改 offset 后面的秒数，其他内容保持不变。";
         tip.style.cssText = "font-size:12px;color:#888;line-height:1.5;margin-bottom:12px;";
         panel.appendChild(tip);
 
@@ -208,36 +264,26 @@ function runtimePatch() {
             if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
         }
 
-        function send() {
-            var contactId = contactInput.value.trim();
-            var token = identity.token;
+        function doSend() {
+            var latest = getIdentity();
+            var contactId = contactInput.value.trim() || latest.contactId;
+            var token = latest.token || identity.token;
             if (!contactId) {
                 setStatus(status, "请输入 contactId", false);
+                confirm.disabled = false;
                 return;
             }
             if (!token) {
                 setStatus(status, "未获取到 token，无法发送", false);
+                confirm.disabled = false;
                 return;
             }
 
             var offset = base.baseOffset + delta;
-            var payload = { userTimeZone: buildValue(base, offset) };
-            var authorization = token.indexOf("Bearer ") === 0 ? token : "Bearer " + token;
-
-            confirm.disabled = true;
+            var payloadValue = buildValue(base, offset);
             setStatus(status, "发送中...");
-            fetch("/api/v1/contacts/" + encodeURIComponent(contactId) + "/setting", {
-                method: "PATCH",
-                credentials: "include",
-                headers: {
-                    "Authorization": authorization,
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify(payload)
-            }).then(function (response) {
-                return response.text().then(function (text) {
-                    setStatus(status, "HTTP " + response.status + " " + text.slice(0, 500), response.ok);
-                });
+            patchRequest(contactId, token, payloadValue).then(function (result) {
+                setStatus(status, "HTTP " + result.status + " " + result.text.slice(0, 500), result.ok);
             }).catch(function (error) {
                 setStatus(status, "请求失败：" + (error && error.message || error), false);
             }).then(function () {
@@ -254,7 +300,12 @@ function runtimePatch() {
             render();
         });
         cancel.addEventListener("click", close);
-        confirm.addEventListener("click", send);
+        confirm.addEventListener("click", function () {
+            confirm.disabled = true;
+            setStatus(status, "等待进入重置完成...");
+            var wait = autoResetPromise || Promise.resolve(null);
+            wait.then(doSend, doSend);
+        });
         overlay.addEventListener("click", function (event) {
             if (event.target === overlay) close();
         });
@@ -267,7 +318,7 @@ function runtimePatch() {
         if (document.getElementById(FAB_ID) || !document.body) return;
         var fab = document.createElement("div");
         fab.id = FAB_ID;
-        fab.textContent = "时区";
+        fab.textContent = "时区 +8";
         fab.style.cssText = "position:fixed;right:12px;bottom:120px;z-index:999998;" +
             "padding:8px 11px;border-radius:18px;background:#4a90e2;color:#fff;" +
             "font-size:12px;line-height:1;box-shadow:0 2px 8px rgba(0,0,0,.25);";
@@ -275,6 +326,7 @@ function runtimePatch() {
         document.body.appendChild(fab);
     }
 
+    startAutoReset();
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", addFab);
     } else {

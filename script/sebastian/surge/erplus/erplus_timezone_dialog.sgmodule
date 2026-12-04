@@ -1,5 +1,5 @@
 #!name=大管加时区偏移测试
-#!desc=考勤页 userTimeZone offset ±5 分钟测试（Dialog 确认后发送 PATCH）
+#!desc=固定东八区 +8；进入考勤页自动重置 userTimeZone，Dialog ±5 分钟确认后 PATCH
 #!author=Sebastian
 
 [Script]

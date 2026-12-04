@@ -1,6 +1,6 @@
 /**
  * file: erplus_timezone_dialog.js
- * desc: 按当前手机时区，进入考勤页自动重置 userTimeZone，Dialog ±5/±30 分钟确认后 PATCH
+ * desc: 固定东八区 +8，进入考勤页自动重置 userTimeZone，Dialog ±5/±30 与还原时间确认后 PATCH
  * author: Sebastian
  */
 
@@ -10,6 +10,9 @@ function runtimePatch() {
 
     var FAB_ID = "oa-tz-fab";
     var MODAL_ID = "oa-tz-modal";
+    var DEFAULT_OFFSET_SECONDS = 8 * 3600;
+    var DEFAULT_IANA = "Asia/Shanghai";
+    var DEFAULT_GMT = "GMT+8";
     var autoResetStarted = false;
     var autoResetPromise = null;
 
@@ -53,31 +56,14 @@ function runtimePatch() {
         };
     }
 
-    function formatGmt(offsetSeconds) {
-        var sign = offsetSeconds >= 0 ? "+" : "-";
-        var absolute = Math.abs(offsetSeconds);
-        var hours = Math.floor(absolute / 3600);
-        var minutes = Math.floor((absolute % 3600) / 60);
-        return "GMT" + sign + hours + (minutes ? ":" + pad(minutes) : "");
-    }
-
-    function getIanaZone() {
-        try {
-            return Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Shanghai";
-        } catch (e) {
-            return "Asia/Shanghai";
-        }
-    }
-
     function makeBase() {
         var now = new Date();
-        var offset = -now.getTimezoneOffset() * 60;
         return {
             now: now,
-            baseOffset: offset,
+            baseOffset: DEFAULT_OFFSET_SECONDS,
             utc: formatUtc(now),
-            iana: getIanaZone(),
-            gmt: formatGmt(offset)
+            iana: DEFAULT_IANA,
+            gmt: DEFAULT_GMT
         };
     }
 

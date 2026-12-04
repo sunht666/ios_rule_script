@@ -1,0 +1,9 @@
+#!name=大管加时区偏移测试
+#!desc=考勤页 userTimeZone offset ±5 分钟测试（Dialog 确认后发送 PATCH）
+#!author=Sebastian
+
+[Script]
+http-response ^https:\/\/www\.erplus\.co\/web-mobile\/attendance-link\/.*\/js\/app\..*\.js script-path=https://raw.githubusercontent.com/sunht666/ios_rule_script/master/script/sebastian/loon/erplus/erplus_timezone_dialog.js, requires-body=true, tag=大管加时区偏移
+
+[MITM]
+hostname = www.erplus.co

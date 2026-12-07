@@ -1,6 +1,6 @@
 /**
  * file: erplus_timezone_dialog.js
- * desc: 按当前手机时区，进入考勤页自动重置 userCurrentTime，Dialog ±5/±30 确认后 POST
+ * desc: 按当前手机时区，进入考勤页自动重置 userTimeZone，Dialog ±5/±30 分钟确认后 PATCH
  * author: Sebastian
  */
 
@@ -15,6 +15,12 @@ function runtimePatch() {
 
     function pad(value) {
         return (value < 10 ? "0" : "") + value;
+    }
+
+    function formatUtc(date) {
+        return date.getUTCFullYear() + "-" + pad(date.getUTCMonth() + 1) + "-" +
+            pad(date.getUTCDate()) + " " + pad(date.getUTCHours()) + ":" +
+            pad(date.getUTCMinutes()) + ":" + pad(date.getUTCSeconds()) + " +0000";
     }
 
     function formatLocal(date, offsetSeconds) {
@@ -47,29 +53,49 @@ function runtimePatch() {
         };
     }
 
+    function formatGmt(offsetSeconds) {
+        var sign = offsetSeconds >= 0 ? "+" : "-";
+        var absolute = Math.abs(offsetSeconds);
+        var hours = Math.floor(absolute / 3600);
+        var minutes = Math.floor((absolute % 3600) / 60);
+        return "GMT" + sign + hours + (minutes ? ":" + pad(minutes) : "");
+    }
+
+    function getIanaZone() {
+        try {
+            return Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Shanghai";
+        } catch (e) {
+            return "Asia/Shanghai";
+        }
+    }
+
     function makeBase() {
         var now = new Date();
         var offset = -now.getTimezoneOffset() * 60;
         return {
             now: now,
-            baseOffset: offset
+            baseOffset: offset,
+            utc: formatUtc(now),
+            iana: getIanaZone(),
+            gmt: formatGmt(offset)
         };
     }
 
-    function buildValue(base, displayOffset) {
-        return formatLocal(base.now, displayOffset);
+    function buildValue(base, offset) {
+        // 保持 UTC 时间、IANA、GMT 文本不变，只替换最后的 offset 秒数。
+        return base.utc + " " + base.iana + " (" + base.gmt + ") offset " + offset;
     }
 
-    function postCurrentTime(contactId, token, value) {
+    function patchRequest(contactId, token, value) {
         var authorization = token.indexOf("Bearer ") === 0 ? token : "Bearer " + token;
-        return fetch("/api/v1/contacts/" + encodeURIComponent(contactId) + "/userCurrentTime", {
-            method: "POST",
+        return fetch("/api/v1/contacts/" + encodeURIComponent(contactId) + "/setting", {
+            method: "PATCH",
             credentials: "include",
             headers: {
                 "Authorization": authorization,
                 "Content-Type": "application/json"
             },
-            body: JSON.stringify({ userCurrentTime: value })
+            body: JSON.stringify({ userTimeZone: value })
         }).then(function (response) {
             return response.text().then(function (text) {
                 return {
@@ -117,11 +143,11 @@ function runtimePatch() {
             if (!identity.token || !identity.contactId) return null;
             var base = makeBase();
             var value = buildValue(base, base.baseOffset);
-            return postCurrentTime(identity.contactId, identity.token, value).then(function (result) {
-                console.log("[OA time] auto reset:", result.status, result.text);
+            return patchRequest(identity.contactId, identity.token, value).then(function (result) {
+                console.log("[OA timezone] auto reset:", result.status, result.text);
                 return result;
             }).catch(function (error) {
-                console.warn("[OA time] auto reset failed:", error);
+                console.warn("[OA timezone] auto reset failed:", error);
                 return null;
             });
         });
@@ -257,7 +283,7 @@ function runtimePatch() {
             var offset = base.baseOffset + delta;
             var payloadValue = buildValue(base, offset);
             setStatus(status, "发送中...");
-            postCurrentTime(contactId, token, payloadValue).then(function (result) {
+            patchRequest(contactId, token, payloadValue).then(function (result) {
                 setStatus(status, "HTTP " + result.status + " " + result.text.slice(0, 500), result.ok);
             }).catch(function (error) {
                 setStatus(status, "请求失败：" + (error && error.message || error), false);
@@ -290,7 +316,7 @@ function runtimePatch() {
         if (document.getElementById(FAB_ID) || !document.body) return;
         var fab = document.createElement("div");
         fab.id = FAB_ID;
-        fab.textContent = "时间";
+        fab.textContent = "时区";
         fab.style.cssText = "position:fixed;right:12px;bottom:120px;z-index:999998;" +
             "padding:8px 11px;border-radius:18px;background:#4a90e2;color:#fff;" +
             "font-size:12px;line-height:1;box-shadow:0 2px 8px rgba(0,0,0,.25);";

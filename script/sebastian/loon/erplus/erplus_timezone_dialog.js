@@ -1,6 +1,6 @@
 /**
  * file: erplus_timezone_dialog.js
- * desc: 按当前手机时区，时间部分使用本地时间；进入页面自动重置 userTimeZone，Dialog ±5/±30 确认后 PATCH
+ * desc: 按当前手机时区，时间按修改后本地时间，时区名不变，只改 offset 和时间；Dialog ±5/±30 确认后 PATCH
  * author: Sebastian
  */
 
@@ -69,15 +69,14 @@ function runtimePatch() {
         return {
             now: now,
             baseOffset: offset,
-            timeText: formatLocal(now, offset),
             iana: getIanaZone(),
             gmt: formatGmt(offset)
         };
     }
 
     function buildValue(base, offset) {
-        // 时间部分使用当前手机本地时间；+0000 保持原格式字面量，只替换最后的 offset 秒数。
-        return base.timeText + " +0000 " + base.iana + " (" + base.gmt + ") offset " + offset;
+        // 时间部分按修改后的本地时间；IANA/GMT 名称不变，只同步改 offset 和时间。
+        return formatLocal(base.now, offset) + " +0000 " + base.iana + " (" + base.gmt + ") offset " + offset;
     }
 
     function patchRequest(contactId, token, value) {

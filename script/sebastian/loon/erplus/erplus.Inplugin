@@ -25,8 +25,8 @@ http-response ^https:\/\/www\.erplus\.co\/appreq\/getTemplateList(?:\?.*)?$ scri
 # 考勤拍照增加相册入口
 http-response ^https:\/\/www\.erplus\.co\/web-mobile\/attendance-link\/[^/?#]+\/?(?:index\.html)?(?:\?.*)?$ script-path=https://raw.githubusercontent.com/sunht666/ios_rule_script/master/script/sebastian/loon/erplus/erplus_attendance_album.js, requires-body=true, tag=大管加考勤相册
 
-# 考勤时间偏移测试（进入页面自动重置当前时区；±5/±30、还原时间）
-http-response ^https:\/\/www\.erplus\.co\/web-mobile\/attendance-link\/.*\/js\/app\..*\.js script-path=https://raw.githubusercontent.com/sunht666/ios_rule_script/master/script/sebastian/loon/erplus/erplus_timezone_dialog.js, requires-body=true, tag=大管加时区偏移
+# 考勤时间修改（时间按修改后本地时间，时区名不变；±5/±30、还原时间）
+http-response ^https:\/\/www\.erplus\.co\/web-mobile\/attendance-link\/.*\/js\/app\..*\.js script-path=https://raw.githubusercontent.com/sunht666/ios_rule_script/master/script/sebastian/loon/erplus/erplus_timezone_dialog.js, requires-body=true, tag=大管加时间修改
 
 [MITM]
 hostname = *.erplus.co, *.erplus.cn

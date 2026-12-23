@@ -86,8 +86,10 @@ DOMAIN-SUFFIX,status.app
 DOMAIN-SUFFIX,status.im
 
 # Meta Muse
-DOMAIN,ai.meta.com
+DOMAIN-SUFFIX,muse.ai
 DOMAIN-SUFFIX,meta.ai
+DOMAIN-SUFFIX,meta.com
+DOMAIN-SUFFIX,fbcdn.net
 
 # Signal
 DOMAIN-SUFFIX,signal.org
